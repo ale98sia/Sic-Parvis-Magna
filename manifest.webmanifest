@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "SIC PARVIS MAGNA — Quiz Anatomia 1",
+  "short_name": "SIC PARVIS MAGNA",
+  "description": "Quiz interattivo di Anatomia 1 con 643 quesiti.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f6f7",
+  "theme_color": "#173b45",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
