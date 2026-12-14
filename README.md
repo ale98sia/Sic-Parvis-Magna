@@ -6,7 +6,7 @@ Quiz interattivo per lo studio di Anatomia 1, con 643 quesiti.
 
 Una volta completata la pubblicazione tramite GitHub Pages, il quiz sarà disponibile all'indirizzo:
 
-https://ale98sia.github.io/Anatomia-1---SIC-PARVIS-MAGNA/
+https://ale98sia.github.io/Sic-Parvis-Magna/
 
 Il sito è progettato per essere utilizzato sia da computer sia da smartphone.
 
