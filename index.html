@@ -125,6 +125,8 @@ main:has(#quizView:not(.hidden)){margin-top:14px;margin-bottom:38px}
 .feedback.neutral{background:var(--warn-bg);border:1px solid #f0dfb8;color:#77551e}
 .feedback-title{font-weight:850;margin-bottom:5px}
 .solution-line{margin-top:8px;color:inherit}
+.solution-components{margin:5px 0 0;padding-left:22px}
+.solution-components li{margin:3px 0;line-height:1.4}
 .quiz-actions{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:22px;flex-wrap:wrap}
 .action-right{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
 .nav-mini{font-size:11px;color:var(--muted)}
@@ -512,7 +514,21 @@ function displayedLetter(q,value){
   return position>=0?String.fromCharCode(65+position):String(value??'');
 }
 function selectedText(q,vals){if(!Array.isArray(vals))return vals||'—';return vals.map(v=>{const o=q.options.find(x=>x.value===v);return o?`${displayedLetter(q,v)}) ${o.text}`:v;}).join(' · ')||'—';}
-function correctText(q){return q.correct.map(v=>{const o=q.options.find(x=>x.value===v);return o?`${displayedLetter(q,v)}) ${o.text}`:v;}).join(' · ');}
+function correctText(q){return q.correct.map(v=>{const o=q.options.find(x=>x.value===v);return o?o.value+') '+o.text:v;}).join(' · ');}
+function correctCombinationDetails(q){
+  const letters=[];
+  for(const value of q.correct||[]){
+    const option=q.options.find(item=>item.value===value);
+    const match=String(option?.text||'').match(/^\s*([A-E](?:\s*\+\s*[A-E])+)(?=\s|$|\()/i);
+    if(match)letters.push(...(match[1].match(/[A-E]/gi)||[]).map(letter=>letter.toUpperCase()));
+  }
+  const components=[...new Set(letters)].map(value=>q.options.find(item=>item.value===value)).filter(Boolean);
+  if(components.length<2)return '';
+  return '<div class="solution-line"><strong>Dettaglio delle alternative richiamate:</strong><ul class="solution-components">'+components.map(option=>'<li><strong>'+esc(option.value)+')</strong> '+esc(option.text)+'</li>').join('')+'</ul></div>';
+}
+function correctSolutionHtml(q){
+  return '<div class="solution-line"><strong>Soluzione (lettere originali):</strong> '+esc(correctText(q))+'</div>'+correctCombinationDetails(q);
+}
 function renderQuestion(){
   const q=session[index];if(!q)return;
   const saved=answers[q.id];currentSelection=saved?.selected?Array.isArray(saved.selected)?saved.selected.slice():[saved.selected]:[];
@@ -610,11 +626,11 @@ function renderQuestionFeedback(q,saved){
   const fb=$('feedbackBox');fb.classList.remove('hidden');
   if(immediateResult[q.id]?.skipped){
     fb.className='feedback neutral';
-    fb.innerHTML=`<div class=\"feedback-title\">Domanda saltata</div><div>Il quesito resta tra le domande non risposte.</div>${isScorable(q)?`<div class=\"solution-line\"><strong>Soluzione:</strong> ${esc(correctText(q))}</div>`:''}`;
+    fb.innerHTML='<div class="feedback-title">Domanda saltata</div><div>Il quesito resta tra le domande non risposte.</div>'+(isScorable(q)?correctSolutionHtml(q):'');
   }else if(isScorable(q)){
     const ok=immediateResult[q.id]?.correct;
     fb.className=`feedback ${ok?'good':'bad'}`;
-    fb.innerHTML=`<div class="feedback-title">${ok?'Risposta corretta':'Risposta non corretta'}</div><div>${ok?'Hai individuato la risposta indicata nel documento.':'Confronta la tua scelta con la soluzione riportata nel documento.'}</div><div class="solution-line"><strong>Soluzione:</strong> ${esc(correctText(q))}</div>${q.explanation?`<div class="solution-line"><strong>Nota:</strong> ${esc(q.explanation)}</div>`:``}`;
+    fb.innerHTML='<div class="feedback-title">'+(ok?'Risposta corretta':'Risposta non corretta')+'</div><div>'+(ok?'Hai individuato la risposta indicata nel documento.':'Confronta la tua scelta con la soluzione riportata nel documento.')+'</div>'+correctSolutionHtml(q)+(q.explanation?'<div class="solution-line"><strong>Nota:</strong> '+esc(q.explanation)+'</div>':'');
   }else{
     fb.className='feedback neutral';
     let message=q.answerStatus==='ambiguous-marking'?'Nel PDF risultano alternative ambigue o una chiave non coerente con l’anatomia; il quesito non viene valutato automaticamente.':q.answerStatus==='incomplete-key'?'Nel PDF il testo o la soluzione sono incompleti; il quesito non viene valutato automaticamente.':q.answerStatus==='open-answer'?'Quesito a risposta aperta: confronta la tua risposta con il riferimento riportato sotto.':'Nel PDF non è individuabile una soluzione univoca; il quesito non viene valutato automaticamente.';
@@ -644,7 +660,7 @@ function showResults(){
   const shown=r.details.filter(d=>d.status!=='correct');
   $('reviewList').innerHTML=shown.length?`<h2 style="font-size:16px;margin:10px 0 2px">Da rivedere</h2>`+shown.map(d=>{
     const q=d.q;const yours=Array.isArray(d.selected)?selectedText(q,d.selected):d.selected||'Nessuna risposta';
-    let key=isScorable(q)?`<p class="correct-text">Soluzione: ${esc(correctText(q))}</p>`:(q.explanation?'':`<p>Soluzione: non individuabile in modo univoco nel PDF.</p>`);
+    let key=isScorable(q)?correctSolutionHtml(q):(q.explanation?'':'<p>Soluzione: non individuabile in modo univoco nel PDF.</p>');
     return `<article class="review-item"><h3>${esc(q.section)} · ${q.number?`Domanda ${q.number}`:'Quesito'} — ${esc(q.question)}</h3><p>La tua risposta: ${esc(yours)}</p>${key}${q.explanation?`<p class="correct-text"><strong>Nota:</strong> ${esc(q.explanation)}</p>`:''}<p>Pagina della fonte: ${q.sourcePage}</p></article>`;
   }).join(''):'<div class="empty-state">Nessun errore o quesito non valutabile da rivedere.</div>';
   $('reviewErrorsBtn').disabled=!r.details.some(d=>d.status==='wrong'||d.status==='unanswered'||d.status==='unscored');
