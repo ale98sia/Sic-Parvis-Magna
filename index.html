@@ -59,6 +59,9 @@ h1{font-size:clamp(28px,4vw,43px);line-height:1.1;letter-spacing:-.04em;margin:1
 .mode-label{font-size:12px;color:var(--muted);margin-right:4px}
 .mode-btn{border:1px solid var(--line);background:#fff;color:#4a5d65;padding:8px 13px;border-radius:999px;font-size:12px;font-weight:700}
 .mode-btn.active{background:var(--teal-soft);border-color:#bddbd3;color:var(--teal)}
+.multi-topic-toggle{display:inline-flex;margin-top:8px;align-items:center}
+.multi-topic-status{display:block;min-height:17px;margin-top:5px;font-size:11px;color:var(--muted)}
+.field select:disabled{background:#f3f6f7;color:#71838a;cursor:not-allowed}
 .btn{border:0;border-radius:11px;padding:11px 17px;font-weight:750;font-size:13px;transition:transform .12s,background .12s}
 .btn:active{transform:translateY(1px)}
 .btn-primary{background:var(--teal);color:#fff}
@@ -400,7 +403,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
     <section class="setup-card">
       <div class="section-heading"><div><h2>Imposta il quiz</h2><p>Scegli il modulo e la modalità di esercitazione.</p></div></div>
       <div class="controls">
-        <div class="field"><label for="topicSelect">Argomento</label><select id="topicSelect"></select></div>
+        <div class="field">
+          <label for="topicSelect">Argomento</label>
+          <select id="topicSelect"></select>
+          <button type="button" class="mode-btn multi-topic-toggle" id="multiTopicToggle" aria-pressed="false">Seleziona più argomenti</button>
+          <span class="multi-topic-status" id="multiTopicStatus" aria-live="polite">Tutti gli argomenti selezionati</span>
+        </div>
         <div class="field"><label for="limitSelect">Numero di domande</label><select id="limitSelect"><option value="all">Tutte</option><option value="10">10 domande</option><option value="20">20 domande</option><option value="30">30 domande</option><option value="50">50 domande</option></select></div>
         <div class="field"><label>Modalità</label><div class="mode-row" style="margin:0"><button type="button" class="mode-btn active" data-mode="immediate">Correzione immediata</button><button type="button" class="mode-btn" data-mode="simulation">Simulazione</button></div></div>
       </div>
@@ -411,7 +419,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
       <div class="start-row"><span class="start-help">Le domande senza chiave certa vengono mostrate, ma non incidono sul punteggio.</span><button type="button" class="btn btn-primary" id="startBtn">Avvia il quiz <span aria-hidden="true">→</span></button></div>
     </section>
 
-    <div class="section-wrap"><div class="section-heading"><div><h2>Scegli un argomento</h2><p>Seleziona una scheda per impostare il modulo.</p></div></div></div>
+    <div class="section-wrap"><div class="section-heading"><div><h2>Scegli gli argomenti</h2><p>Seleziona una scheda per un singolo modulo; attiva “Seleziona più argomenti” per combinarne diversi.</p></div></div></div>
     <div class="topic-grid" id="topicGrid"></div>
 
     <div class="import-note">
@@ -467,7 +475,7 @@ const EXAM_TOPIC='Prova d’esame 30/01/2026';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const isScorable=q=>['marked','marked-multiple'].includes(q.answerStatus)&&Array.isArray(q.correct)&&q.correct.length>0;
-let selectedTopic='*';let mode='immediate';let session=[];let index=0;let answers={};let immediateResult={};let lastSession=[];let lastTopic='*';let lastConfig={};let currentSelection=[];let optionOrders={};
+let selectedTopic='*';let multiTopicMode=false;let selectedTopics=[];let mode='immediate';let session=[];let index=0;let answers={};let immediateResult={};let lastSession=[];let lastTopic='*';let lastConfig={};let currentSelection=[];let optionOrders={};
 
 function topicStats(topic){const arr=BANK.filter(q=>q.section===topic);return {total:arr.length,keyed:arr.filter(isScorable).length,unkeyed:arr.filter(q=>!isScorable(q)).length};}
 function initHome(){
@@ -476,8 +484,10 @@ function initHome(){
   $('statTopics').textContent=TOPICS.length;
   const select=$('topicSelect');select.innerHTML='<option value="*">Tutti gli argomenti</option>'+TOPICS.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
   $('topicGrid').innerHTML=TOPICS.map(t=>{const s=topicStats(t);return `<button type="button" class="topic-card" data-topic="${esc(t)}"><span class="topic-name">${esc(t)}</span><span class="topic-counts"><span>${s.total} quesiti</span><span class="topic-key">${s.keyed} con chiave</span></span></button>`;}).join('');
-  $('topicGrid').addEventListener('click',e=>{const card=e.target.closest('[data-topic]');if(!card)return;setTopic(card.dataset.topic);});
+  $('topicGrid').addEventListener('click',e=>{const card=e.target.closest('[data-topic]');if(!card)return;if(multiTopicMode)toggleTopicInMulti(card.dataset.topic);else setTopic(card.dataset.topic);});
   select.addEventListener('change',()=>setTopic(select.value));
+  $('multiTopicToggle').addEventListener('click',toggleMultiTopicMode);
+  setTopic(selectedTopic);
   document.querySelectorAll('.mode-btn').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;document.querySelectorAll('.mode-btn').forEach(x=>x.classList.toggle('active',x===b));}));
   $('startBtn').addEventListener('click',startQuiz);
   $('homeBtn').addEventListener('click',showHome);$('resultsHomeBtn').addEventListener('click',showHome);$('resultsHomeBtn2').addEventListener('click',showHome);
@@ -485,18 +495,46 @@ function initHome(){
   $('restartBtn').addEventListener('click',()=>startQuiz(lastConfig));
   $('reviewErrorsBtn').addEventListener('click',reviewErrors);
 }
-function setTopic(topic){selectedTopic=topic;$('topicSelect').value=topic;document.querySelectorAll('.topic-card').forEach(c=>c.classList.toggle('selected',c.dataset.topic===topic));if(topic===EXAM_TOPIC||/prova intercorso|compito anatomia/i.test(topic))$('includeUnkeyed').checked=true;}
+function setTopic(topic){
+  multiTopicMode=false;selectedTopics=[];selectedTopic=topic;
+  $('topicSelect').disabled=false;$('topicSelect').value=topic;
+  $('multiTopicToggle').classList.remove('active');$('multiTopicToggle').setAttribute('aria-pressed','false');$('multiTopicToggle').textContent='Seleziona più argomenti';
+  $('multiTopicStatus').textContent=topic==='*'?'Tutti gli argomenti selezionati':topic;
+  document.querySelectorAll('.topic-card').forEach(c=>c.classList.toggle('selected',c.dataset.topic===topic));
+  if(topic===EXAM_TOPIC||/prova intercorso|compito anatomia/i.test(topic))$('includeUnkeyed').checked=true;
+}
+function toggleMultiTopicMode(){
+  if(!multiTopicMode){
+    selectedTopics=selectedTopic==='*'?[]:[selectedTopic];multiTopicMode=true;selectedTopic=selectedTopics.slice();
+    $('topicSelect').disabled=true;$('multiTopicToggle').classList.add('active');$('multiTopicToggle').setAttribute('aria-pressed','true');$('multiTopicToggle').textContent='Esci dalla selezione multipla';
+    updateMultiTopicUI();
+  }else{
+    const topic=selectedTopics[0]||'*';setTopic(topic);
+  }
+}
+function toggleTopicInMulti(topic){
+  if(selectedTopics.includes(topic))selectedTopics=selectedTopics.filter(t=>t!==topic);
+  else selectedTopics=[...selectedTopics,topic];
+  selectedTopic=selectedTopics.slice();
+  if(topic===EXAM_TOPIC||/prova intercorso|compito anatomia/i.test(topic))$('includeUnkeyed').checked=true;
+  updateMultiTopicUI();
+}
+function updateMultiTopicUI(){
+  document.querySelectorAll('.topic-card').forEach(c=>c.classList.toggle('selected',selectedTopics.includes(c.dataset.topic)));
+  $('multiTopicStatus').textContent=selectedTopics.length===0?'Nessun argomento selezionato':selectedTopics.length===1?'1 argomento selezionato':selectedTopics.length+' argomenti selezionati';
+}
 function showHome(){ $('homeView').classList.remove('hidden');$('quizView').classList.add('hidden');$('resultsView').classList.add('hidden');window.scrollTo(0,0); }
 function startQuiz(config){
   const opts=config||{topic:selectedTopic,includeUnkeyed:$('includeUnkeyed').checked,shuffle:$('shuffleCheck').checked,limit:$('limitSelect').value,mode};
   const topic=opts.topic??selectedTopic;const include=opts.includeUnkeyed??$('includeUnkeyed').checked;const random=opts.shuffle??$('shuffleCheck').checked;const lim=opts.limit??$('limitSelect').value;mode=opts.mode??mode;
-  let arr=BANK.filter(q=>(topic==='*'||q.section===topic)&&(include||isScorable(q)));
+  if(Array.isArray(topic)&&topic.length===0){alert('Seleziona almeno un argomento prima di avviare il quiz.');return;}
+  let arr=BANK.filter(q=>(topic==='*'||(Array.isArray(topic)?topic.includes(q.section):q.section===topic))&&(include||isScorable(q)));
   if(random)arr=arr.slice().sort(()=>Math.random()-.5);
   if(lim!=='all')arr=arr.slice(0,Number(lim));
   if(!arr.length){alert('Non ci sono quesiti con questi filtri. Attiva “Includi domande senza soluzione univoca” per questo modulo.');return;}
-  session=arr;lastSession=arr.slice();lastTopic=topic;lastConfig={topic,includeUnkeyed:include,shuffle:random,limit:lim,mode};
+  session=arr;lastSession=arr.slice();lastTopic=Array.isArray(topic)?topic.slice():topic;lastConfig={topic:Array.isArray(topic)?topic.slice():topic,includeUnkeyed:include,shuffle:random,limit:lim,mode};
   answers={};immediateResult={};index=0;currentSelection=[];optionOrders={};
-  $('quizTitle').textContent=topic==='*'?'Tutti gli argomenti':topic;
+  $('quizTitle').textContent=topic==='*'?'Tutti gli argomenti':Array.isArray(topic)?topic.length+' argomenti selezionati':topic;
   $('homeView').classList.add('hidden');$('resultsView').classList.add('hidden');$('quizView').classList.remove('hidden');
   renderQuestion();window.scrollTo(0,0);
 }
